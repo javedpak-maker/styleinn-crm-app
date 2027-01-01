@@ -11,6 +11,8 @@ import { FollowUpsPage } from './pages/FollowUpsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
+import { GuideTutorialPage } from './pages/GuideTutorialPage';
+import { PublicInquiryPage } from './pages/PublicInquiryPage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, authLoading, isDemoMode } = useCRM();
@@ -40,6 +42,7 @@ const AppRoutes: React.FC = () => {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/inquiry/:companyId" element={<PublicInquiryPage />} />
       <Route
         path="/"
         element={
@@ -53,6 +56,7 @@ const AppRoutes: React.FC = () => {
         <Route path="follow-ups" element={<FollowUpsPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="guide" element={<GuideTutorialPage />} />
         <Route path="super-admin" element={<SuperAdminPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

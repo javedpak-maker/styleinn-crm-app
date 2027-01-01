@@ -64,6 +64,18 @@ rules_version = '2';
 //   - message_body: string (required, 1..4000 chars)
 //   - created_at: string (required, ISO-8601 date string 19..64 chars, immutable)
 //
+// Collection: crm_public_forms
+// Document ID: {companyId} (matches parent crm_companies ID, 1..128 chars)
+// Purpose: Public-safe display metadata for Public Lead Capture Forms (/inquiry/:companyId).
+//          Strictly excludes private crm_companies fields (owner_pin, owner_email, owner_user_id, address).
+// Fields:
+//   - company_id: string (required, matches companyId, 1..128 chars, immutable)
+//   - company_name: string (required, 1..150 chars) - Public company display name
+//   - phone: string (required, 0..40 chars) - Public business WhatsApp phone
+//   - city: string (required, 0..100 chars) - Public business city
+//   - is_active: bool (required) - Whether public inquiry form accepts submissions
+//   - updated_at: string (required, ISO-8601 date string 19..64 chars)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -314,6 +326,43 @@ service cloud.firestore {
              isValidDateString(data.created_at);
     }
 
+    function isValidPublicForm(data, companyId) {
+      return hasOnlyAllowedFields([
+               'company_id',
+               'company_name',
+               'phone',
+               'city',
+               'is_active',
+               'updated_at'
+             ]) &&
+             hasRequiredFields([
+               'company_id',
+               'company_name',
+               'phone',
+               'city',
+               'is_active',
+               'updated_at'
+             ]) &&
+             isValidString(data.company_id, 1, 128) &&
+             data.company_id == companyId &&
+             isValidString(data.company_name, 1, 150) &&
+             isValidString(data.phone, 0, 40) &&
+             isValidString(data.city, 0, 100) &&
+             data.is_active is bool &&
+             isValidDateString(data.updated_at);
+    }
+
+    function isPublicLeadSubmission(data) {
+      return isValidString(data.company_id, 1, 128) &&
+             exists(/databases/$(database)/documents/crm_public_forms/$(data.company_id)) &&
+             get(/databases/$(database)/documents/crm_public_forms/$(data.company_id)).data.is_active == true &&
+             data.stage == 'new' &&
+             data.deal_value_pkr == 0 &&
+             data.commission_pkr == 0 &&
+             data.assigned_rep_id == null &&
+             data.source in ['Website', 'Facebook Ads', 'WhatsApp'];
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -352,18 +401,35 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() || isCompanyOwner(resource.data.company_id);
     }
 
-    // Tenant-scoped CRM Leads
+    // Tenant-scoped CRM Leads (supports strictly validated public lead capture on create)
     match /crm_leads/{leadId} {
       allow read: if isSuperAdmin() || isCompanyOwner(resource.data.company_id);
 
       allow create: if isValidLead(request.resource.data, leadId) &&
-                       (isSuperAdmin() || isCompanyOwner(request.resource.data.company_id));
+                       (isSuperAdmin() ||
+                        isCompanyOwner(request.resource.data.company_id) ||
+                        isPublicLeadSubmission(request.resource.data));
 
       allow update: if isValidLead(request.resource.data, leadId) &&
                        areImmutableFieldsUnchanged(['id', 'company_id', 'created_at']) &&
                        (isSuperAdmin() || isCompanyOwner(resource.data.company_id));
 
       allow delete: if isSuperAdmin() || isCompanyOwner(resource.data.company_id);
+    }
+
+    // Public-safe Inquiry Form Metadata (strictly non-sensitive display fields; no PII/owner_pin)
+    match /crm_public_forms/{companyId} {
+      allow get: if true;
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidPublicForm(request.resource.data, companyId) &&
+                       (isSuperAdmin() || isCompanyOwner(companyId));
+
+      allow update: if isValidPublicForm(request.resource.data, companyId) &&
+                       areImmutableFieldsUnchanged(['company_id']) &&
+                       (isSuperAdmin() || isCompanyOwner(companyId));
+
+      allow delete: if isSuperAdmin() || isCompanyOwner(companyId);
     }
 
     // Tenant-scoped WhatsApp Templates

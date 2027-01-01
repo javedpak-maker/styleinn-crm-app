@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Kanban,
@@ -14,7 +14,8 @@ import {
   Download,
   LogOut,
   Building2,
-  ExternalLink
+  ExternalLink,
+  BookOpen
 } from 'lucide-react';
 import { useCRM } from '../context/CRMContext';
 import { usePwaInstall } from '../hooks/usePwaInstall';
@@ -95,6 +96,13 @@ export const AppLayout: React.FC = () => {
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <Link
+              to="/guide"
+              className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white px-3 py-1 rounded-full font-semibold transition-colors"
+            >
+              <BookOpen className="w-3 h-3 text-[#5EEAD4]" />
+              User Guide &amp; Advantages
+            </Link>
             <a
               href={demoCtaUrl}
               target="_blank"
@@ -155,6 +163,20 @@ export const AppLayout: React.FC = () => {
                 </NavLink>
               );
             })}
+
+            <NavLink
+              to="/guide"
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-3.5 h-11 rounded-xl text-sm font-medium transition-colors mt-2 ${
+                  isActive
+                    ? 'bg-[#0F766E] text-white shadow-sm'
+                    : 'text-[#141619] bg-[#FAF8F5] hover:bg-[#F1ECE4] border border-[#E7E2DA]'
+                }`
+              }
+            >
+              <BookOpen className="w-4 h-4 shrink-0" />
+              Guide &amp; Advantages
+            </NavLink>
 
             {isSuperAdmin && (
               <NavLink

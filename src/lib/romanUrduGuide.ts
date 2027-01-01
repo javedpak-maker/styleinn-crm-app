@@ -9,6 +9,10 @@ export const ROMAN_URDU_ADVANTAGES = [
     desc: 'WhatsApp, Facebook Ads, Cold Call ya Website se aane wali har inquiry ek hi jagah save rehti hai — register ya Excel sheets mein data gum hone ka khatra khatam.'
   },
   {
+    title: 'Auto-Lead Capture (Public Form + Webhook + CSV)',
+    desc: 'Har business ko apna Public Inquiry Form link aur Webhook API milti hai. Customer form fill kare ya Facebook Ad se lead aaye — seedha CRM Pipeline mein khud save ho jati hai.'
+  },
+  {
     title: '1-Tap WhatsApp Follow-Up',
     desc: 'Pehle se save templates select karein aur 1 click mein customer ke naam aur business ke sath WhatsApp open ho jata hai.'
   },
@@ -34,6 +38,10 @@ export const ROMAN_URDU_FEATURES = [
   {
     module: 'Executive Dashboard',
     details: 'Active Pipeline (PKR), Is Mahinay ki Won Deals, Aaj aur Overdue Follow-Ups, Conversion Rate (%), aur Rep Leaderboard.'
+  },
+  {
+    module: 'Auto-Lead Capture Suite',
+    details: 'Public Inquiry Form Link (/inquiry/:id), Website Embed Code, Facebook/WhatsApp Webhook API (/api/leads-webhook), aur 1-Click Bulk CSV/Excel Lead Import.'
   },
   {
     module: 'Visual Sales Pipeline',
@@ -67,11 +75,12 @@ export const ROMAN_URDU_USER_GUIDE = [
     ]
   },
   {
-    step: '2. Nayi Lead Add Karna',
+    step: '2. Manual Lead ya Auto-Lead Capture',
     points: [
-      'Dashboard ya Pipeline par "+ Add New Lead" click karein.',
-      'Customer ka naam, business, WhatsApp number (+92...), city, source, aur Deal Value (PKR) darj karein.',
-      'Sales Rep select karein — commission khud calculate ho jayega. Next Follow-Up Date lagayein aur Save karein.'
+      'Manual Lead: Dashboard ya Pipeline par "+ Add New Lead" click karke customer, PKR value, Rep aur Follow-Up Date save karein.',
+      'Public Inquiry Form (Auto-Lead): Settings > Auto-Lead Capture se apna Public Form Link copy karein aur Website, Facebook Page, Instagram Bio ya WhatsApp Status par lagayein. Koi bhi form fill karega to lead foran Pipeline mein aa jayegi.',
+      'Facebook Ads / WhatsApp Webhook: Settings mein diya gaya Webhook URL aur Company ID ko Make.com, Zapier, WordPress ya WATI mein lagayein — har ad lead auto-save hogi.',
+      'Bulk CSV Import: Facebook Ads Manager ya Excel se download ki gayi CSV file Settings mein 1 click mein upload karein.'
     ]
   },
   {
@@ -108,11 +117,12 @@ export function buildRomanUrduWhatsAppGuide(recipientName?: string): string {
   return [
     greeting,
     ``,
-    `*StyleInn Sales CRM (styleinn.co.uk) — Complete Guide & Features*`,
+    `*StyleInn Sales CRM (styleinn.co.uk) — Complete Guide, Auto-Leads & Features*`,
     `Pakistani sales teams (Solar, Real Estate, Travel, Car Showrooms & Agencies) ke liye tayar shuda mobile-first CRM.`,
     ``,
     `*KHAAS FAIDAY (ADVANTAGES):*`,
     `• Ek bhi WhatsApp ya Facebook lead zaya nahi hoti`,
+    `• Auto-Lead Capture: Public Inquiry Form + Facebook/WhatsApp Webhook + Bulk CSV Import`,
     `• 1-Tap WhatsApp Quick-Chat templates (customer ke naam ke sath)`,
     `• Offline Mode — internet na ho tab bhi kaam chalta rehta hai`,
     `• Owner 4-Digit PIN Lock — staff leads delete ya revenue reports nahi dekh sakta`,
@@ -120,16 +130,16 @@ export function buildRomanUrduWhatsAppGuide(recipientName?: string): string {
     ``,
     `*MAIN FEATURES:*`,
     `• Dashboard: Active Pipeline (PKR), Won Deals, Overdue Follow-Ups & Conversion %`,
+    `• Auto-Lead Integrations: Website Form Link, FB Ads Webhook & Excel/CSV Import`,
     `• Sales Pipeline: Kanban + Mobile Cards (New → Contacted → Demo → Quoted → Won/Lost)`,
     `• Follow-Up Center: Overdue (Laal), Due Today (Amber) & Upcoming alerts`,
     `• Pro Reports: Pipeline Revenue, Rep Commission Sheet, Source ROI & Daily Owner Summary`,
-    `• 1-Click Full Backup (CSV + JSON Restore) & Installable PWA App`,
     ``,
-    `*QUICK USER GUIDE:*`,
-    `1. Login: https://crm.styleinn.co.uk (Live Demo: /?demo=true | PIN: 1234)`,
-    `2. "+ Add New Lead" se customer, PKR value, Rep aur Follow-Up Date save karein`,
-    `3. Rozana "Follow-Ups" tab se Overdue & Today leads ko 1-tap WhatsApp bhejein`,
-    `4. Staff ko dene se pehle header se "Sales Rep Mode" lock kar dein`,
+    `*QUICK TUTORIAL:*`,
+    `1. Live Demo check karein: https://crm.styleinn.co.uk/?demo=true (Owner PIN: 1234)`,
+    `2. Settings se apna Public Inquiry Form Link copy karke FB/Website par lagayein`,
+    `3. Facebook Ads ya Excel se CSV import karein ya "+ Add New Lead" se manual entry karein`,
+    `4. Rozana "Follow-Ups" tab se Overdue & Today leads ko 1-tap WhatsApp bhejein`,
     `5. "Reports" tab se HD PNG Card ya A4 PDF download karein`,
     ``,
     `Powered by Style Inn • styleinn.co.uk`
@@ -139,7 +149,6 @@ export function buildRomanUrduWhatsAppGuide(recipientName?: string): string {
 export function exportRomanUrduGuidePdf(): void {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
 
-  // Editorial Header Band
   doc.setFillColor(15, 118, 110);
   doc.rect(0, 0, 210, 36, 'F');
   doc.setTextColor(250, 248, 245);
@@ -148,12 +157,11 @@ export function exportRomanUrduGuidePdf(): void {
   doc.text('StyleInn Sales CRM', 15, 15);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(11);
-  doc.text('Advantages, Features & User Guide (Roman Urdu)', 15, 23);
+  doc.text('Advantages, Features, Auto-Leads & User Guide (Roman Urdu)', 15, 23);
   doc.setFontSize(9);
   doc.setTextColor(210, 245, 240);
   doc.text('crm.styleinn.co.uk  |  styleinn.co.uk  |  Mobile-First Multi-Tenant Sales CRM', 15, 30);
 
-  // Section 1: Advantages
   doc.setTextColor(20, 22, 25);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
@@ -170,10 +178,9 @@ export function exportRomanUrduGuidePdf(): void {
     styles: { fontSize: 9, cellPadding: 3.5 }
   });
 
-  // Section 2: Features
-  const afterAdvY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 120;
+  const afterAdvY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 130;
   let nextY = afterAdvY + 10;
-  if (nextY > 235) {
+  if (nextY > 225) {
     doc.addPage();
     nextY = 20;
   }
@@ -194,14 +201,13 @@ export function exportRomanUrduGuidePdf(): void {
     styles: { fontSize: 9, cellPadding: 3.5 }
   });
 
-  // Section 3: User Guide
   doc.addPage();
   doc.setFillColor(20, 22, 25);
   doc.rect(0, 0, 210, 22, 'F');
   doc.setTextColor(250, 248, 245);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.text('3. Step-by-Step User Guide (Istemaal Ka Tareeqa)', 15, 14);
+  doc.text('3. Step-by-Step User Guide & Auto-Lead Tutorial', 15, 14);
 
   autoTable(doc, {
     startY: 30,
@@ -214,14 +220,13 @@ export function exportRomanUrduGuidePdf(): void {
     styles: { fontSize: 9.2, cellPadding: 4, lineColor: [231, 226, 218] }
   });
 
-  // Footer on all pages
   const pageCount = doc.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
     doc.setFontSize(8);
     doc.setTextColor(110, 110, 110);
     doc.text(
-      `StyleInn CRM • styleinn.co.uk • Client Guide (Roman Urdu) — Page ${i} of ${pageCount}`,
+      `StyleInn CRM • styleinn.co.uk • User Guide & Advantages (Roman Urdu) — Page ${i} of ${pageCount}`,
       15,
       287
     );
@@ -239,10 +244,10 @@ export async function exportRomanUrduGuidePng(): Promise<void> {
   wrapper.style.background = '#FAF8F5';
   wrapper.style.fontFamily = "'Inter', system-ui, sans-serif";
 
-  const advHtml = ROMAN_URDU_ADVANTAGES.slice(0, 5)
+  const advHtml = ROMAN_URDU_ADVANTAGES.slice(0, 6)
     .map(
       (a) => `
-      <div style="padding:8px 0;border-bottom:1px solid #F0ECE6;">
+      <div style="padding:7px 0;border-bottom:1px solid #F0ECE6;">
         <div style="font-size:13px;font-weight:700;color:#0F766E;">✓ ${a.title}</div>
         <div style="font-size:11.5px;color:#374151;margin-top:2px;line-height:1.45;">${a.desc}</div>
       </div>`
@@ -251,7 +256,7 @@ export async function exportRomanUrduGuidePng(): Promise<void> {
 
   const stepsHtml = ROMAN_URDU_USER_GUIDE.map(
     (g) => `
-      <div style="background:#FAF8F5;border:1px solid #E7E2DA;border-radius:10px;padding:9px 11px;margin-bottom:7px;">
+      <div style="background:#FAF8F5;border:1px solid #E7E2DA;border-radius:10px;padding:8px 11px;margin-bottom:7px;">
         <div style="font-size:12px;font-weight:700;color:#141619;">${g.step}</div>
         <div style="font-size:11px;color:#5B616A;margin-top:2px;line-height:1.4;">${g.points[0]}</div>
       </div>`
@@ -263,7 +268,7 @@ export async function exportRomanUrduGuidePng(): Promise<void> {
         <div style="background:#0F766E;padding:20px;color:#FAF8F5;">
           <div style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;font-weight:700;opacity:0.9;">Style Inn • styleinn.co.uk</div>
           <div style="font-size:21px;font-weight:800;margin-top:4px;font-family:'Plus Jakarta Sans',sans-serif;">StyleInn Sales CRM</div>
-          <div style="font-size:12px;margin-top:4px;opacity:0.92;">Faiday, Features &amp; Quick Guide (Roman Urdu)</div>
+          <div style="font-size:12px;margin-top:4px;opacity:0.92;">Faiday, Auto-Leads &amp; Tutorial (Roman Urdu)</div>
         </div>
         <div style="padding:18px 20px;">
           <div style="font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#141619;margin-bottom:6px;">
@@ -272,7 +277,7 @@ export async function exportRomanUrduGuidePng(): Promise<void> {
           ${advHtml}
 
           <div style="font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#141619;margin:14px 0 8px;">
-            Quick User Guide
+            Quick Tutorial
           </div>
           ${stepsHtml}
         </div>

@@ -10,10 +10,18 @@ import {
   Download,
   Upload,
   RotateCcw,
-  Save
+  Save,
+  Webhook,
+  Copy,
+  Check,
+  ExternalLink,
+  FileSpreadsheet
 } from 'lucide-react';
+import { doc, setDoc } from 'firebase/firestore';
 import { useCRM } from '../context/CRMContext';
 import { exportCsv, exportFullJsonBackup } from '../lib/exportEngine';
+import { downloadSampleLeadsCsv, parseLeadsCsv } from '../lib/csvImport';
+import { db, isFirebaseConfigured } from '../lib/firebase';
 import { formatPKR, getTodayISO } from '../lib/formatters';
 import { PinModal } from '../components/PinModal';
 
@@ -30,12 +38,17 @@ export const SettingsPage: React.FC = () => {
     deleteSalesRep,
     saveTemplate,
     deleteTemplate,
+    saveLead,
     restoreFromBackupJson,
     resetDemoData,
     showToast
   } = useCRM();
 
   const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [enablingPublicForm, setEnablingPublicForm] = useState(false);
+  const [importingCsv, setImportingCsv] = useState(false);
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
 
   // Company profile form
   const [compName, setCompName] = useState('');
@@ -173,6 +186,83 @@ export const SettingsPage: React.FC = () => {
     const text = await file.text();
     await restoreFromBackupJson(text);
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const publicFormUrl = company
+    ? `${window.location.origin}/inquiry/${company.id}?name=${encodeURIComponent(company.name)}`
+    : '';
+  const webhookUrl = `${window.location.origin}/api/leads-webhook`;
+  const iframeSnippet = `<iframe src="${publicFormUrl}" width="100%" height="680" style="border:0;border-radius:16px;" loading="lazy"></iframe>`;
+  const webhookPayloadSample = JSON.stringify(
+    {
+      company_id: company?.id || 'your-company-id',
+      customer_name: 'Bilal Ahmed',
+      phone: '+92 300 1234567',
+      city: 'Lahore',
+      source: 'Facebook Ads',
+      interested_in: '10kW Solar System',
+      notes: 'Auto lead from Facebook Lead Form'
+    },
+    null,
+    2
+  );
+
+  const copyText = async (key: string, text: string, label: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    showToast(`${label} copied!`);
+    window.setTimeout(() => setCopiedKey(null), 2200);
+  };
+
+  const handleEnablePublicForm = async () => {
+    if (!company) return;
+    if (isDemoMode || !isFirebaseConfigured || !db) {
+      showToast('Public Inquiry Form is active in Demo Mode!');
+      return;
+    }
+    setEnablingPublicForm(true);
+    try {
+      await setDoc(
+        doc(db, 'crm_public_forms', company.id),
+        {
+          company_id: company.id,
+          company_name: company.name,
+          phone: company.phone,
+          city: company.city || '',
+          is_active: true,
+          updated_at: new Date().toISOString()
+        },
+        { merge: true }
+      );
+      showToast('Public Inquiry Form & Webhook activated in Firebase!');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Could not activate public form', 'error');
+    } finally {
+      setEnablingPublicForm(false);
+    }
+  };
+
+  const handleCsvImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportingCsv(true);
+    try {
+      const text = await file.text();
+      const rows = parseLeadsCsv(text);
+      if (rows.length === 0) {
+        showToast('No valid leads found in CSV file.', 'warning');
+        return;
+      }
+      for (const row of rows) {
+        await saveLead(row);
+      }
+      showToast(`Imported ${rows.length} leads into Pipeline!`, 'success');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'CSV import failed', 'error');
+    } finally {
+      setImportingCsv(false);
+      if (csvInputRef.current) csvInputRef.current.value = '';
+    }
   };
 
   return (
@@ -404,7 +494,143 @@ export const SettingsPage: React.FC = () => {
         </form>
       </section>
 
-      {/* 4. 1-Click Full Data Backup & Restore (Owner Only) */}
+      {/* 4. Auto-Lead Capture & Integrations */}
+      <section className="bg-white border border-[#E7E2DA] rounded-2xl p-5 sm:p-6 shadow-editorial space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Webhook className="w-5 h-5 text-[#0F766E]" />
+            <div>
+              <h2 className="font-heading text-lg font-bold text-[#141619]">
+                Auto-Lead Capture &amp; Integrations
+              </h2>
+              <p className="text-xs text-[#5B616A]">
+                Public Inquiry Form, Facebook/WhatsApp Webhook API, aur Bulk CSV Lead Import.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={enablingPublicForm}
+            onClick={() => void handleEnablePublicForm()}
+            className="h-10 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-xs font-semibold"
+          >
+            {enablingPublicForm ? 'Activating...' : 'Activate / Sync Public Form'}
+          </button>
+        </div>
+
+        {/* Public Inquiry Form Link */}
+        <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#E7E2DA] space-y-2.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
+            1. Public Inquiry Form Link (Website / FB / Instagram / WhatsApp)
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              readOnly
+              value={publicFormUrl}
+              className="flex-1 h-10 px-3 rounded-lg border border-[#E7E2DA] bg-white text-xs font-mono-num text-[#141619]"
+            />
+            <button
+              type="button"
+              onClick={() => void copyText('form', publicFormUrl, 'Public Form Link')}
+              className="h-10 px-3.5 rounded-lg bg-[#141619] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              {copiedKey === 'form' ? <Check className="w-3.5 h-3.5 text-[#5EEAD4]" /> : <Copy className="w-3.5 h-3.5" />}
+              Copy Link
+            </button>
+            <a
+              href={publicFormUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-10 px-3.5 rounded-lg bg-white border border-[#E7E2DA] text-[#141619] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              Open <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+          <button
+            type="button"
+            onClick={() => void copyText('iframe', iframeSnippet, 'Website Embed Code')}
+            className="text-xs font-semibold text-[#0F766E] hover:underline inline-flex items-center gap-1"
+          >
+            {copiedKey === 'iframe' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            Copy Website Embed (&lt;iframe&gt;) Code
+          </button>
+        </div>
+
+        {/* Webhook API for Facebook Lead Ads / Zapier / Make / WATI */}
+        <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#E7E2DA] space-y-2.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#141619]">
+            2. Facebook Lead Ads &amp; WhatsApp Webhook API (POST)
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              readOnly
+              value={webhookUrl}
+              className="flex-1 h-10 px-3 rounded-lg border border-[#E7E2DA] bg-white text-xs font-mono-num text-[#141619]"
+            />
+            <button
+              type="button"
+              onClick={() => void copyText('webhook', webhookUrl, 'Webhook URL')}
+              className="h-10 px-3.5 rounded-lg bg-[#141619] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              {copiedKey === 'webhook' ? <Check className="w-3.5 h-3.5 text-[#5EEAD4]" /> : <Copy className="w-3.5 h-3.5" />}
+              Copy URL
+            </button>
+          </div>
+          <details className="text-xs text-[#5B616A]">
+            <summary className="cursor-pointer font-semibold text-[#0F766E]">
+              View JSON Payload for Make.com / Zapier / WordPress
+            </summary>
+            <pre className="mt-2 p-3 rounded-lg bg-[#141619] text-[#FAF8F5] font-mono-num text-[11px] overflow-x-auto">
+              {webhookPayloadSample}
+            </pre>
+          </details>
+        </div>
+
+        {/* Bulk CSV Lead Import */}
+        <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#E7E2DA] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <FileSpreadsheet className="w-5 h-5 text-[#0F766E] shrink-0" />
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-[#141619]">
+                3. Bulk CSV / Excel Lead Import
+              </div>
+              <p className="text-xs text-[#5B616A]">
+                Facebook Ads Manager ya Excel se download ki gayi CSV sheet 1 click mein import karein.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={importingCsv}
+              onClick={() => csvInputRef.current?.click()}
+              className="h-10 px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {importingCsv ? 'Importing...' : 'Import Leads CSV'}
+            </button>
+            <button
+              type="button"
+              onClick={downloadSampleLeadsCsv}
+              className="h-10 px-3.5 rounded-lg bg-white border border-[#E7E2DA] text-[#141619] text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Sample CSV
+            </button>
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleCsvImport}
+              className="hidden"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 5. 1-Click Full Data Backup & Restore (Owner Only) */}
       <section className="bg-white border border-[#E7E2DA] rounded-2xl p-5 sm:p-6 shadow-editorial space-y-4">
         <div className="flex items-center gap-2.5">
           <DatabaseBackup className="w-5 h-5 text-[#0F766E]" />
