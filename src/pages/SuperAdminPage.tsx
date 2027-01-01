@@ -10,7 +10,13 @@ import {
   RefreshCw,
   Wand2,
   X,
-  Building2
+  Building2,
+  BookOpen,
+  FileText,
+  Image as ImageIcon,
+  Send,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { useCRM } from '../context/CRMContext';
 import {
@@ -18,6 +24,14 @@ import {
   formatDisplayDate,
   generateStrongPassword
 } from '../lib/formatters';
+import {
+  buildRomanUrduWhatsAppGuide,
+  exportRomanUrduGuidePdf,
+  exportRomanUrduGuidePng,
+  ROMAN_URDU_ADVANTAGES,
+  ROMAN_URDU_FEATURES,
+  ROMAN_URDU_USER_GUIDE
+} from '../lib/romanUrduGuide';
 import {
   createEphemeralSupabaseClient,
   isSupabaseConfigured,
@@ -54,6 +68,14 @@ export const SuperAdminPage: React.FC = () => {
   // Success Credential Card
   const [provisioned, setProvisioned] = useState<ProvisionedCredentials | null>(null);
   const [copied, setCopied] = useState(false);
+
+  // Roman Urdu Client Guide & Sales Kit state
+  const [guideOpen, setGuideOpen] = useState(true);
+  const [guideTab, setGuideTab] = useState<'advantages' | 'features' | 'guide'>('advantages');
+  const [customSharePhone, setCustomSharePhone] = useState('');
+  const [customShareName, setCustomShareName] = useState('');
+  const [guideCopied, setGuideCopied] = useState(false);
+  const [downloadingPng, setDownloadingPng] = useState(false);
 
   const loadCompanies = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) {
@@ -225,6 +247,35 @@ export const SuperAdminPage: React.FC = () => {
     window.setTimeout(() => setCopied(false), 2500);
   };
 
+  const handleShareGuideWhatsApp = (targetPhone?: string, targetName?: string) => {
+    const msg = buildRomanUrduWhatsAppGuide(targetName || customShareName.trim() || undefined);
+    const url = buildWhatsAppUrl(targetPhone ?? customSharePhone.trim(), msg);
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopyGuideText = async () => {
+    const msg = buildRomanUrduWhatsAppGuide(customShareName.trim() || undefined);
+    await navigator.clipboard.writeText(msg);
+    setGuideCopied(true);
+    showToast('Roman Urdu Guide copied for WhatsApp!');
+    window.setTimeout(() => setGuideCopied(false), 2500);
+  };
+
+  const handleDownloadGuidePng = async () => {
+    setDownloadingPng(true);
+    try {
+      await exportRomanUrduGuidePng();
+      showToast('Roman Urdu WhatsApp Card (HD PNG) downloaded');
+    } finally {
+      setDownloadingPng(false);
+    }
+  };
+
+  const handleDownloadGuidePdf = () => {
+    exportRomanUrduGuidePdf();
+    showToast('Roman Urdu A4 PDF Brochure & User Guide downloaded');
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -315,8 +366,16 @@ export const SuperAdminPage: React.FC = () => {
               className="h-11 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold flex items-center gap-2"
             >
               <MessageCircle className="w-4 h-4" />
-              Send on WhatsApp Now
+              Send Login on WhatsApp
             </a>
+            <button
+              type="button"
+              onClick={() => handleShareGuideWhatsApp(provisioned.phone, provisioned.ownerName)}
+              className="h-11 px-4 rounded-xl bg-white hover:bg-[#FAF8F5] border border-[#E7E2DA] text-[#141619] text-sm font-semibold flex items-center gap-2"
+            >
+              <BookOpen className="w-4 h-4 text-[#0F766E]" />
+              Send Roman Urdu Guide
+            </button>
           </div>
         </div>
       )}
@@ -401,6 +460,15 @@ export const SuperAdminPage: React.FC = () => {
                           <KeyRound className="w-3.5 h-3.5 text-[#D97706]" />
                           Reset Password
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => handleShareGuideWhatsApp(comp.phone, comp.owner_name)}
+                          className="h-9 px-3 rounded-lg border border-[#E7E2DA] bg-white hover:bg-[#FAF8F5] text-xs font-semibold text-[#0F766E] inline-flex items-center gap-1.5"
+                          title="Send Roman Urdu Features & User Guide on WhatsApp"
+                        >
+                          <BookOpen className="w-3.5 h-3.5" />
+                          Send Guide
+                        </button>
                         <a
                           href={buildWhatsAppUrl(
                             comp.phone,
@@ -422,6 +490,172 @@ export const SuperAdminPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Roman Urdu Client Sales Kit, Features & User Guide */}
+      <section className="bg-white border border-[#E7E2DA] rounded-2xl shadow-editorial overflow-hidden">
+        <div className="p-5 sm:p-6 border-b border-[#E7E2DA] flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FAF8F5]/70">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-xl bg-[#0F766E] text-[#FAF8F5] flex items-center justify-center shrink-0">
+              <BookOpen className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
+                Client Onboarding &amp; Sales Pitch Kit
+              </div>
+              <h2 className="font-heading text-lg sm:text-xl font-bold text-[#141619]">
+                Roman Urdu Advantages, Features &amp; User Guide
+              </h2>
+              <p className="text-xs text-[#5B616A] mt-0.5">
+                Kisi bhi naye client ya partner ko seedha WhatsApp par bhejein, ya HD PNG Card / A4 PDF download karein.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setGuideOpen((v) => !v)}
+            className="h-10 px-3.5 rounded-xl bg-white border border-[#E7E2DA] text-xs font-semibold text-[#141619] inline-flex items-center gap-1.5 self-start sm:self-center"
+          >
+            {guideOpen ? (
+              <>
+                Hide Preview <ChevronUp className="w-4 h-4" />
+              </>
+            ) : (
+              <>
+                Show Preview <ChevronDown className="w-4 h-4" />
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Quick Share & Download Controls */}
+        <div className="p-5 sm:p-6 border-b border-[#E7E2DA] space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <input
+              type="text"
+              value={customShareName}
+              onChange={(e) => setCustomShareName(e.target.value)}
+              placeholder="Client Name (optional, e.g. Tariq Sahab)"
+              className="sm:col-span-4 h-11 px-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+            />
+            <input
+              type="tel"
+              value={customSharePhone}
+              onChange={(e) => setCustomSharePhone(e.target.value)}
+              placeholder="WhatsApp Number (optional, e.g. +92 300 1234567)"
+              className="sm:col-span-5 h-11 px-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] text-sm font-mono-num focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+            />
+            <button
+              type="button"
+              onClick={() => handleShareGuideWhatsApp()}
+              className="sm:col-span-3 h-11 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <Send className="w-4 h-4" />
+              Share on WhatsApp
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleDownloadGuidePdf}
+              className="h-11 px-4 rounded-xl bg-[#141619] hover:bg-black text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
+            >
+              <FileText className="w-4 h-4" />
+              Download A4 PDF Guide
+            </button>
+            <button
+              type="button"
+              disabled={downloadingPng}
+              onClick={() => void handleDownloadGuidePng()}
+              className="h-11 px-4 rounded-xl bg-[#FAF8F5] hover:bg-[#F1ECE4] border border-[#E7E2DA] text-[#141619] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+            >
+              <ImageIcon className="w-4 h-4 text-[#0F766E]" />
+              {downloadingPng ? 'Rendering Card...' : 'Download WhatsApp Card (HD PNG)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyGuideText()}
+              className="h-11 px-4 rounded-xl bg-white hover:bg-[#FAF8F5] border border-[#E7E2DA] text-[#141619] text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
+            >
+              {guideCopied ? <Check className="w-4 h-4 text-[#0F766E]" /> : <Copy className="w-4 h-4 text-[#5B616A]" />}
+              {guideCopied ? 'Roman Urdu Text Copied' : 'Copy WhatsApp Text'}
+            </button>
+          </div>
+        </div>
+
+        {/* Clean Tabbed Roman Urdu Preview */}
+        {guideOpen && (
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap gap-2">
+              {[
+                { id: 'advantages', label: '1. Khaas Faiday (Advantages)' },
+                { id: 'features', label: '2. Mukammal Features' },
+                { id: 'guide', label: '3. Step-by-Step User Guide' }
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setGuideTab(t.id as 'advantages' | 'features' | 'guide')}
+                  className={`h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
+                    guideTab === t.id
+                      ? 'bg-[#0F766E] text-white'
+                      : 'bg-[#FAF8F5] text-[#5B616A] border border-[#E7E2DA] hover:text-[#141619]'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {guideTab === 'advantages' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {ROMAN_URDU_ADVANTAGES.map((item) => (
+                  <div
+                    key={item.title}
+                    className="p-4 rounded-xl bg-[#FAF8F5] border border-[#E7E2DA] space-y-1.5"
+                  >
+                    <div className="font-heading font-bold text-sm text-[#0F766E]">{item.title}</div>
+                    <p className="text-xs text-[#5B616A] leading-relaxed">{item.desc}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {guideTab === 'features' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {ROMAN_URDU_FEATURES.map((feat) => (
+                  <div
+                    key={feat.module}
+                    className="p-4 rounded-xl bg-[#FAF8F5] border border-[#E7E2DA] space-y-1.5"
+                  >
+                    <div className="font-heading font-bold text-sm text-[#141619]">{feat.module}</div>
+                    <p className="text-xs text-[#5B616A] leading-relaxed">{feat.details}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {guideTab === 'guide' && (
+              <div className="space-y-3">
+                {ROMAN_URDU_USER_GUIDE.map((section) => (
+                  <div
+                    key={section.step}
+                    className="p-4 rounded-xl bg-[#FAF8F5] border border-[#E7E2DA] space-y-2"
+                  >
+                    <div className="font-heading font-bold text-sm text-[#141619]">{section.step}</div>
+                    <ul className="space-y-1 text-xs text-[#5B616A] list-disc pl-4 leading-relaxed">
+                      {section.points.map((pt, i) => (
+                        <li key={i}>{pt}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Add New Client Company Modal */}
       {modalOpen && (
