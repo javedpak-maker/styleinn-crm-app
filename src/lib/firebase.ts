@@ -8,13 +8,27 @@ import {
 } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
+// Public Firebase Web App config for Style Inn (styleinn-97062).
+// Env vars override these defaults if supplied in .env or Vercel Project Settings.
 const firebaseConfig = {
-  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim() || '',
-  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim() || '',
-  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined)?.trim() || '',
-  storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined)?.trim() || '',
-  messagingSenderId: (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined)?.trim() || '',
-  appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined)?.trim() || ''
+  apiKey:
+    (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim() ||
+    'AIzaSyCK4LQIkC03kgGKV8xUugE_eBFp9tOCvWs',
+  authDomain:
+    (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim() ||
+    'styleinn-97062.firebaseapp.com',
+  projectId:
+    (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined)?.trim() ||
+    'styleinn-97062',
+  storageBucket:
+    (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined)?.trim() ||
+    'styleinn-97062.firebasestorage.app',
+  messagingSenderId:
+    (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined)?.trim() ||
+    '139061119102',
+  appId:
+    (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined)?.trim() ||
+    '1:139061119102:web:8008a965546ab7d24d302f'
 };
 
 export const SUPER_ADMIN_EMAIL =
