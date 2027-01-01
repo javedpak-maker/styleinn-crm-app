@@ -1,9 +1,23 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { User } from '@supabase/supabase-js';
+import {
+  onAuthStateChanged,
+  signOut as firebaseSignOut,
+  type User
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  setDoc,
+  updateDoc,
+  where
+} from 'firebase/firestore';
 import { createDemoData } from '../lib/demoData';
 import { generateId } from '../lib/formatters';
 import { cacheTenantSnapshot, enqueueSyncMutation, offlineDb } from '../lib/offlineDb';
-import { isSupabaseConfigured, SUPER_ADMIN_EMAIL, supabase } from '../lib/supabase';
+import { auth, CRM_COLLECTIONS, db, isFirebaseConfigured, SUPER_ADMIN_EMAIL } from '../lib/firebase';
 import { useOfflineSync, type OfflineSyncState } from '../hooks/useOfflineSync';
 import type {
   AccessMode,
@@ -40,7 +54,6 @@ interface CRMContextValue {
   setAccessModeWithPin: (targetMode: AccessMode, pin?: string) => boolean;
   verifyOwnerPin: (pin: string) => boolean;
   refreshTenantData: () => Promise<void>;
-  // CRUD
   saveLead: (leadInput: Partial<Lead> & { customer_name: string; phone: string }) => Promise<Lead | null>;
   updateLeadStage: (leadId: string, stage: LeadStage) => Promise<void>;
   updateLeadFollowUp: (leadId: string, nextDate: string | null) => Promise<void>;
@@ -76,7 +89,7 @@ function loadDemoFromStorage() {
   try {
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(fresh));
   } catch {
-    // ignore storage quota errors
+    // ignore
   }
   return fresh;
 }
@@ -91,7 +104,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem(DEMO_FLAG_KEY, 'true');
       return true;
     }
-    if (!isSupabaseConfigured) {
+    if (!isFirebaseConfigured) {
       return true;
     }
     return localStorage.getItem(DEMO_FLAG_KEY) === 'true';
@@ -130,7 +143,6 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
-  // Sync URL ?demo=true
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('demo') === 'true') {
@@ -139,18 +151,16 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  // Auth listener
+  // Firebase Auth listener
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isFirebaseConfigured || !auth) {
       setAuthLoading(false);
       return;
     }
 
-    let mounted = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      setUser(data.session?.user ?? null);
-      if (data.session?.user) {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      if (firebaseUser) {
         const params = new URLSearchParams(window.location.search);
         if (params.get('demo') !== 'true') {
           setIsDemoMode(false);
@@ -160,19 +170,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthLoading(false);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!mounted) return;
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        setIsDemoMode(false);
-        localStorage.removeItem(DEMO_FLAG_KEY);
-      }
-    });
-
-    return () => {
-      mounted = false;
-      listener.subscription.unsubscribe();
-    };
+    return () => unsubscribe();
   }, []);
 
   const isSuperAdmin = useMemo(() => {
@@ -191,7 +189,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    if (!user || !supabase) {
+    if (!user || !db) {
       setCompany(null);
       setSalesReps([]);
       setLeads([]);
@@ -202,7 +200,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDataLoading(true);
     try {
       if (!navigator.onLine) {
-        const cachedCompany = await offlineDb.companies.where('owner_user_id').equals(user.id).first();
+        const cachedCompany = await offlineDb.companies.where('owner_user_id').equals(user.uid).first();
         if (cachedCompany) {
           const [cachedReps, cachedLeads, cachedTpls] = await Promise.all([
             offlineDb.sales_reps.where('company_id').equals(cachedCompany.id).toArray(),
@@ -218,19 +216,39 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      const { data: companyData, error: compErr } = await supabase
-        .from('companies')
-        .select('*')
-        .eq('owner_user_id', user.id)
-        .maybeSingle();
+      const compSnap = await getDocs(
+        query(collection(db, CRM_COLLECTIONS.companies), where('owner_user_id', '==', user.uid))
+      );
 
-      if (compErr) {
-        console.error('Error loading company:', compErr);
-        showToast('Could not load company profile. Checking offline cache...', 'warning');
-        return;
+      let comp: Company | null = null;
+      if (!compSnap.empty) {
+        const docSnap = compSnap.docs[0];
+        comp = { ...(docSnap.data() as Company), id: docSnap.id };
+      } else if (user.email?.toLowerCase() === SUPER_ADMIN_EMAIL) {
+        // Auto-initialize Style Inn's own workspace for Super Admin if none exists yet
+        const defaultComp: Company = {
+          id: `styleinn-hq-${user.uid.slice(0, 8)}`,
+          owner_user_id: user.uid,
+          name: 'Style Inn HQ',
+          owner_name: user.displayName || 'Javed Iqbal',
+          owner_email: user.email,
+          phone: '+92 300 1234567',
+          address: 'Lahore, Pakistan',
+          city: 'Lahore',
+          logo_url: null,
+          owner_pin: '1234',
+          is_active: true,
+          created_at: new Date().toISOString()
+        };
+        try {
+          await setDoc(doc(db, CRM_COLLECTIONS.companies, defaultComp.id), defaultComp);
+          comp = defaultComp;
+        } catch (err) {
+          console.warn('Could not auto-create Style Inn HQ doc:', err);
+        }
       }
 
-      if (!companyData) {
+      if (!comp) {
         setCompany(null);
         setSalesReps([]);
         setLeads([]);
@@ -238,16 +256,21 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      const comp = companyData as Company;
-      const [repsRes, leadsRes, tplsRes] = await Promise.all([
-        supabase.from('sales_reps').select('*').eq('company_id', comp.id).order('created_at', { ascending: true }),
-        supabase.from('leads').select('*').eq('company_id', comp.id).order('updated_at', { ascending: false }),
-        supabase.from('whatsapp_templates').select('*').eq('company_id', comp.id).order('created_at', { ascending: true })
+      const [repsSnap, leadsSnap, tplsSnap] = await Promise.all([
+        getDocs(query(collection(db, CRM_COLLECTIONS.sales_reps), where('company_id', '==', comp.id))),
+        getDocs(query(collection(db, CRM_COLLECTIONS.leads), where('company_id', '==', comp.id))),
+        getDocs(query(collection(db, CRM_COLLECTIONS.whatsapp_templates), where('company_id', '==', comp.id)))
       ]);
 
-      const nextReps = (repsRes.data as SalesRep[] | null) ?? [];
-      const nextLeads = (leadsRes.data as Lead[] | null) ?? [];
-      const nextTpls = (tplsRes.data as WhatsAppTemplate[] | null) ?? [];
+      const nextReps = repsSnap.docs
+        .map((d) => ({ ...(d.data() as SalesRep), id: d.id }))
+        .sort((a, b) => a.created_at.localeCompare(b.created_at));
+      const nextLeads = leadsSnap.docs
+        .map((d) => ({ ...(d.data() as Lead), id: d.id }))
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      const nextTpls = tplsSnap.docs
+        .map((d) => ({ ...(d.data() as WhatsAppTemplate), id: d.id }))
+        .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
       setCompany(comp);
       setSalesReps(nextReps);
@@ -260,6 +283,9 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         leads: nextLeads,
         templates: nextTpls
       });
+    } catch (err) {
+      console.error('Firestore load error:', err);
+      showToast('Could not load Firestore data. Checking offline cache...', 'warning');
     } finally {
       setDataLoading(false);
     }
@@ -299,8 +325,8 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const signOut = useCallback(async () => {
     localStorage.removeItem(DEMO_FLAG_KEY);
     setIsDemoMode(false);
-    if (supabase) {
-      await supabase.auth.signOut();
+    if (auth) {
+      await firebaseSignOut(auth);
     }
     setUser(null);
     setCompany(null);
@@ -387,9 +413,10 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       await offlineDb.leads.put(record);
-      if (supabase && navigator.onLine) {
-        const { error } = await supabase.from('leads').upsert(record);
-        if (error) {
+      if (db && navigator.onLine) {
+        try {
+          await setDoc(doc(db, CRM_COLLECTIONS.leads, record.id), record, { merge: true });
+        } catch {
           await enqueueSyncMutation({
             table: 'leads',
             action: 'upsert',
@@ -467,9 +494,10 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       await offlineDb.leads.delete(leadId);
-      if (supabase && navigator.onLine) {
-        const { error } = await supabase.from('leads').delete().eq('id', leadId);
-        if (error) {
+      if (db && navigator.onLine) {
+        try {
+          await deleteDoc(doc(db, CRM_COLLECTIONS.leads, leadId));
+        } catch {
           await enqueueSyncMutation({ table: 'leads', action: 'delete', recordId: leadId });
         }
       } else {
@@ -507,9 +535,10 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       await offlineDb.sales_reps.put(record);
-      if (supabase && navigator.onLine) {
-        const { error } = await supabase.from('sales_reps').upsert(record);
-        if (error) {
+      if (db && navigator.onLine) {
+        try {
+          await setDoc(doc(db, CRM_COLLECTIONS.sales_reps, record.id), record, { merge: true });
+        } catch {
           await enqueueSyncMutation({
             table: 'sales_reps',
             action: 'upsert',
@@ -541,8 +570,12 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       await offlineDb.sales_reps.delete(repId);
-      if (supabase && navigator.onLine) {
-        await supabase.from('sales_reps').delete().eq('id', repId);
+      if (db && navigator.onLine) {
+        try {
+          await deleteDoc(doc(db, CRM_COLLECTIONS.sales_reps, repId));
+        } catch {
+          await enqueueSyncMutation({ table: 'sales_reps', action: 'delete', recordId: repId });
+        }
       } else {
         await enqueueSyncMutation({ table: 'sales_reps', action: 'delete', recordId: repId });
       }
@@ -576,9 +609,10 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       await offlineDb.whatsapp_templates.put(record);
-      if (supabase && navigator.onLine) {
-        const { error } = await supabase.from('whatsapp_templates').upsert(record);
-        if (error) {
+      if (db && navigator.onLine) {
+        try {
+          await setDoc(doc(db, CRM_COLLECTIONS.whatsapp_templates, record.id), record, { merge: true });
+        } catch {
           await enqueueSyncMutation({
             table: 'whatsapp_templates',
             action: 'upsert',
@@ -610,8 +644,12 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       await offlineDb.whatsapp_templates.delete(tplId);
-      if (supabase && navigator.onLine) {
-        await supabase.from('whatsapp_templates').delete().eq('id', tplId);
+      if (db && navigator.onLine) {
+        try {
+          await deleteDoc(doc(db, CRM_COLLECTIONS.whatsapp_templates, tplId));
+        } catch {
+          await enqueueSyncMutation({ table: 'whatsapp_templates', action: 'delete', recordId: tplId });
+        }
       } else {
         await enqueueSyncMutation({ table: 'whatsapp_templates', action: 'delete', recordId: tplId });
       }
@@ -633,9 +671,10 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       await offlineDb.companies.put(updated);
-      if (supabase && navigator.onLine) {
-        const { error } = await supabase.from('companies').update(updates).eq('id', company.id);
-        if (error) {
+      if (db && navigator.onLine) {
+        try {
+          await updateDoc(doc(db, CRM_COLLECTIONS.companies, company.id), updates as Record<string, unknown>);
+        } catch {
           await enqueueSyncMutation({
             table: 'companies',
             action: 'upsert',
@@ -702,10 +741,14 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             leads: restoredLeads,
             templates: restoredTemplates
           });
-          if (supabase && navigator.onLine) {
-            if (restoredReps.length > 0) await supabase.from('sales_reps').upsert(restoredReps);
-            if (restoredLeads.length > 0) await supabase.from('leads').upsert(restoredLeads);
-            if (restoredTemplates.length > 0) await supabase.from('whatsapp_templates').upsert(restoredTemplates);
+          if (db && navigator.onLine) {
+            await Promise.all([
+              ...restoredReps.map((r) => setDoc(doc(db!, CRM_COLLECTIONS.sales_reps, r.id), r, { merge: true })),
+              ...restoredLeads.map((l) => setDoc(doc(db!, CRM_COLLECTIONS.leads, l.id), l, { merge: true })),
+              ...restoredTemplates.map((t) =>
+                setDoc(doc(db!, CRM_COLLECTIONS.whatsapp_templates, t.id), t, { merge: true })
+              )
+            ]);
           }
         }
 

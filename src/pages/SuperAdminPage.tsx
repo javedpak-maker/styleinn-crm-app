@@ -19,9 +19,12 @@ import {
   ChevronUp
 } from 'lucide-react';
 import { useCRM } from '../context/CRMContext';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { collection, doc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
 import {
   buildWhatsAppUrl,
   formatDisplayDate,
+  generateId,
   generateStrongPassword
 } from '../lib/formatters';
 import {
@@ -33,11 +36,13 @@ import {
   ROMAN_URDU_USER_GUIDE
 } from '../lib/romanUrduGuide';
 import {
-  createEphemeralSupabaseClient,
-  isSupabaseConfigured,
-  SUPER_ADMIN_EMAIL,
-  supabase
-} from '../lib/supabase';
+  auth,
+  CRM_COLLECTIONS,
+  db,
+  isFirebaseConfigured,
+  provisionClientAuthZeroLogout,
+  SUPER_ADMIN_EMAIL
+} from '../lib/firebase';
 import type { Company } from '../types/crm';
 
 interface ProvisionedCredentials {
@@ -78,21 +83,20 @@ export const SuperAdminPage: React.FC = () => {
   const [downloadingPng, setDownloadingPng] = useState(false);
 
   const loadCompanies = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isFirebaseConfigured || !db) {
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('companies')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) {
-        showToast(`Failed to load companies: ${error.message}`, 'error');
-        return;
-      }
-      setCompanies((data as Company[]) ?? []);
+      const snap = await getDocs(collection(db, CRM_COLLECTIONS.companies));
+      const rows = snap.docs
+        .map((d) => ({ ...(d.data() as Company), id: d.id }))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      setCompanies(rows);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to load companies';
+      showToast(`Failed to load companies: ${msg}`, 'error');
     } finally {
       setLoading(false);
     }
@@ -124,7 +128,7 @@ export const SuperAdminPage: React.FC = () => {
 
   const handleCreateClient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supabase) return;
+    if (!db) return;
     if (!companyName.trim() || !ownerName.trim() || !clientEmail.trim() || assignPassword.length < 6) {
       showToast('Please complete all required fields (password min 6 chars).', 'error');
       return;
@@ -132,52 +136,66 @@ export const SuperAdminPage: React.FC = () => {
 
     setCreating(true);
     try {
-      // Zero-Logout Provisioning: secondary temporary Supabase client with persistSession: false
-      const tempClient = createEphemeralSupabaseClient();
-      const { data: signUpData, error: signUpError } = await tempClient.auth.signUp({
-        email: clientEmail.trim(),
-        password: assignPassword,
-        options: {
-          data: {
-            company_name: companyName.trim(),
-            owner_name: ownerName.trim()
-          }
-        }
-      });
+      // Zero-Logout Provisioning: secondary ephemeral Firebase App instance
+      const { uid } = await provisionClientAuthZeroLogout(clientEmail.trim(), assignPassword);
 
-      if (signUpError || !signUpData.user) {
-        showToast(signUpError?.message || 'Could not provision Supabase Auth user.', 'error');
-        return;
-      }
-
-      const newCompanyPayload = {
-        owner_user_id: signUpData.user.id,
+      const companyId = generateId();
+      const now = new Date().toISOString();
+      const newCompany: Company = {
+        id: companyId,
+        owner_user_id: uid,
         name: companyName.trim(),
         owner_name: ownerName.trim(),
         owner_email: clientEmail.trim(),
         phone: phone.trim(),
         city: city.trim(),
         address: city.trim(),
+        logo_url: null,
         owner_pin: '1234',
-        is_active: isActive
+        is_active: isActive,
+        created_at: now
       };
 
-      const { data: inserted, error: insertError } = await supabase
-        .from('companies')
-        .insert(newCompanyPayload)
-        .select()
-        .single();
+      await setDoc(doc(db, CRM_COLLECTIONS.companies, companyId), newCompany);
 
-      if (insertError) {
-        showToast(`Auth user created, but company insert failed: ${insertError.message}`, 'error');
-        return;
-      }
+      // Seed 4 default WhatsApp templates for the new company
+      const defaultTemplates = [
+        {
+          title: 'Intro',
+          message_body: `Assalam-o-Alaikum {name}! Thank you for contacting ${newCompany.name}. We received your inquiry for {business} and would love to share tailored options with you. When is a good time for a quick 5-minute call?`
+        },
+        {
+          title: 'Send Demo',
+          message_body: `Assalam-o-Alaikum {name}, here is the quick walkthrough & brochure for {business} as discussed. Please let us know if you would like to schedule a live site visit or online demo this week.`
+        },
+        {
+          title: 'Gentle Follow-Up',
+          message_body: `Assalam-o-Alaikum {name}, hope you are doing well! Just following up on our recent conversation regarding {business}. Let us know if you have any questions — happy to help.`
+        },
+        {
+          title: 'Quotation Reminder',
+          message_body: `Assalam-o-Alaikum {name}, sharing a quick reminder regarding the proposal we sent for {business}. Pricing is valid this week — let us know if you would like us to lock in your slot.`
+        }
+      ];
 
-      setCompanies((prev) => [inserted as Company, ...prev]);
+      await Promise.all(
+        defaultTemplates.map((tpl) => {
+          const tplId = generateId();
+          return setDoc(doc(db!, CRM_COLLECTIONS.whatsapp_templates, tplId), {
+            id: tplId,
+            company_id: companyId,
+            title: tpl.title,
+            message_body: tpl.message_body,
+            created_at: now
+          });
+        })
+      );
+
+      setCompanies((prev) => [newCompany, ...prev]);
       setProvisioned({
-        companyName: companyName.trim(),
-        ownerName: ownerName.trim(),
-        phone: phone.trim(),
+        companyName: newCompany.name,
+        ownerName: newCompany.owner_name,
+        phone: newCompany.phone,
         email: clientEmail.trim(),
         password: assignPassword,
         appUrl: 'https://crm.styleinn.co.uk'
@@ -191,39 +209,39 @@ export const SuperAdminPage: React.FC = () => {
       setIsActive(true);
       setClientEmail('');
       setAssignPassword('');
-      showToast('Client company provisioned! Super Admin session remained active.', 'success');
+      showToast('Client company provisioned in Firebase! Super Admin session remained active.', 'success');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Provisioning failed.';
+      showToast(msg, 'error');
     } finally {
       setCreating(false);
     }
   };
 
   const handleToggleActive = async (comp: Company) => {
-    if (!supabase) return;
+    if (!db) return;
     const nextState = !comp.is_active;
-    const { error } = await supabase
-      .from('companies')
-      .update({ is_active: nextState })
-      .eq('id', comp.id);
-    if (error) {
-      showToast(error.message, 'error');
-      return;
+    try {
+      await updateDoc(doc(db, CRM_COLLECTIONS.companies, comp.id), { is_active: nextState });
+      setCompanies((prev) => prev.map((c) => (c.id === comp.id ? { ...c, is_active: nextState } : c)));
+      showToast(`${comp.name} is now ${nextState ? 'Active' : 'Suspended'}`, 'info');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Update failed', 'error');
     }
-    setCompanies((prev) => prev.map((c) => (c.id === comp.id ? { ...c, is_active: nextState } : c)));
-    showToast(`${comp.name} is now ${nextState ? 'Active' : 'Suspended'}`, 'info');
   };
 
   const handleResetClientPassword = async (comp: Company) => {
-    if (!supabase) return;
+    if (!auth) return;
     const targetEmail = comp.owner_email || window.prompt(`Enter login email for ${comp.name}:`);
     if (!targetEmail) return;
-    const { error } = await supabase.auth.resetPasswordForEmail(targetEmail.trim(), {
-      redirectTo: `${window.location.origin}/reset-password`
-    });
-    if (error) {
-      showToast(error.message, 'error');
-      return;
+    try {
+      await sendPasswordResetEmail(auth, targetEmail.trim(), {
+        url: `${window.location.origin}/reset-password`
+      });
+      showToast(`Password reset email sent to ${targetEmail}`, 'success');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to send reset email', 'error');
     }
-    showToast(`Password reset email sent to ${targetEmail}`, 'success');
   };
 
   const buildCredentialsMessage = (creds: ProvisionedCredentials) =>
@@ -664,7 +682,7 @@ export const SuperAdminPage: React.FC = () => {
             <div className="flex items-center justify-between px-5 py-4 border-b border-[#E7E2DA]">
               <div>
                 <h3 className="font-heading text-lg font-bold text-[#141619]">Add New Client Company</h3>
-                <p className="text-xs text-[#5B616A]">Zero-logout provisioning via ephemeral Supabase Auth client.</p>
+                <p className="text-xs text-[#5B616A]">Zero-logout provisioning via ephemeral Firebase Auth instance (styleinn-97062).</p>
               </div>
               <button
                 type="button"

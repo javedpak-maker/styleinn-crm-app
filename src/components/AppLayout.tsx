@@ -19,7 +19,7 @@ import {
 import { useCRM } from '../context/CRMContext';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { buildWhatsAppUrl, getTodayISO } from '../lib/formatters';
-import { STYLEINN_WHATSAPP } from '../lib/supabase';
+import { STYLEINN_WHATSAPP } from '../lib/firebase';
 import { PinModal } from './PinModal';
 
 const NAV_ITEMS = [

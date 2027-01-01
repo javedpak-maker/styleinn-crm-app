@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { deleteDoc, doc, setDoc } from 'firebase/firestore';
 import { offlineDb } from '../lib/offlineDb';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { CRM_COLLECTIONS, db, isFirebaseConfigured } from '../lib/firebase';
 
 export interface OfflineSyncState {
   isOnline: boolean;
@@ -28,7 +29,7 @@ export function useOfflineSync(isDemoMode: boolean): OfflineSyncState {
   }, []);
 
   const flushQueue = useCallback(async () => {
-    if (isDemoMode || !isSupabaseConfigured || !supabase || !navigator.onLine) {
+    if (isDemoMode || !isFirebaseConfigured || !db || !navigator.onLine) {
       await refreshPendingCount();
       return;
     }
@@ -42,21 +43,18 @@ export function useOfflineSync(isDemoMode: boolean): OfflineSyncState {
     setIsSyncing(true);
     try {
       for (const item of items) {
-        if (item.action === 'upsert' && item.payload) {
-          const { error } = await supabase.from(item.table).upsert(item.payload);
-          if (error) {
-            console.warn('Sync upsert deferred:', item.table, error.message);
-            continue;
+        const colName = CRM_COLLECTIONS[item.table];
+        try {
+          if (item.action === 'upsert' && item.payload) {
+            await setDoc(doc(db, colName, item.recordId), item.payload, { merge: true });
+          } else if (item.action === 'delete') {
+            await deleteDoc(doc(db, colName, item.recordId));
           }
-        } else if (item.action === 'delete') {
-          const { error } = await supabase.from(item.table).delete().eq('id', item.recordId);
-          if (error) {
-            console.warn('Sync delete deferred:', item.table, error.message);
-            continue;
+          if (item.id !== undefined) {
+            await offlineDb.sync_queue.delete(item.id);
           }
-        }
-        if (item.id !== undefined) {
-          await offlineDb.sync_queue.delete(item.id);
+        } catch (err) {
+          console.warn('Firestore sync deferred:', colName, err);
         }
       }
       setLastSyncedAt(new Date().toISOString());
@@ -67,7 +65,7 @@ export function useOfflineSync(isDemoMode: boolean): OfflineSyncState {
   }, [isDemoMode, refreshPendingCount]);
 
   useEffect(() => {
-    refreshPendingCount();
+    void refreshPendingCount();
 
     const handleOnline = () => {
       setIsOnline(true);
