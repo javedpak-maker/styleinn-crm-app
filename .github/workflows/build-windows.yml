@@ -1,0 +1,37 @@
+name: Build Windows Desktop (.exe)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies & build web bundle
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPER_ADMIN_EMAIL: ${{ secrets.VITE_SUPER_ADMIN_EMAIL }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package Windows Installer (.exe)
+        run: |
+          npm install --no-save electron electron-builder
+          npx electron-builder --win nsis --config.appId=uk.co.styleinn.crm --config.productName="StyleInn CRM" --config.directories.output=dist-electron --config.files="dist/**/*" --config.files="electron/**/*"
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: styleinn-crm-windows-exe
+          path: dist-electron/*.exe

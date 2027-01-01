@@ -1,0 +1,570 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ShieldCheck,
+  Plus,
+  Copy,
+  Check,
+  KeyRound,
+  MessageCircle,
+  Power,
+  RefreshCw,
+  Wand2,
+  X,
+  Building2
+} from 'lucide-react';
+import { useCRM } from '../context/CRMContext';
+import {
+  buildWhatsAppUrl,
+  formatDisplayDate,
+  generateStrongPassword
+} from '../lib/formatters';
+import {
+  createEphemeralSupabaseClient,
+  isSupabaseConfigured,
+  SUPER_ADMIN_EMAIL,
+  supabase
+} from '../lib/supabase';
+import type { Company } from '../types/crm';
+
+interface ProvisionedCredentials {
+  companyName: string;
+  ownerName: string;
+  phone: string;
+  email: string;
+  password: string;
+  appUrl: string;
+}
+
+export const SuperAdminPage: React.FC = () => {
+  const { isSuperAdmin, showToast } = useCRM();
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+
+  // Add New Client Company Form State
+  const [companyName, setCompanyName] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [city, setCity] = useState('Lahore');
+  const [phone, setPhone] = useState('+92 ');
+  const [isActive, setIsActive] = useState(true);
+  const [clientEmail, setClientEmail] = useState('');
+  const [assignPassword, setAssignPassword] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  // Success Credential Card
+  const [provisioned, setProvisioned] = useState<ProvisionedCredentials | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const loadCompanies = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('companies')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) {
+        showToast(`Failed to load companies: ${error.message}`, 'error');
+        return;
+      }
+      setCompanies((data as Company[]) ?? []);
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (isSuperAdmin) {
+      void loadCompanies();
+    } else {
+      setLoading(false);
+    }
+  }, [isSuperAdmin, loadCompanies]);
+
+  if (!isSuperAdmin) {
+    return (
+      <div className="bg-white border border-[#E7E2DA] rounded-2xl p-8 max-w-lg mx-auto text-center shadow-editorial mt-8">
+        <ShieldCheck className="w-10 h-10 text-[#DC2626] mx-auto mb-3" />
+        <h2 className="font-heading text-xl font-bold text-[#141619]">Super Admin Access Only</h2>
+        <p className="text-sm text-[#5B616A] mt-2">
+          This provisioning console is restricted to <span className="font-mono-num font-semibold">{SUPER_ADMIN_EMAIL}</span>.
+        </p>
+      </div>
+    );
+  }
+
+  const handleAutoGeneratePassword = () => {
+    setAssignPassword(generateStrongPassword(12));
+  };
+
+  const handleCreateClient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+    if (!companyName.trim() || !ownerName.trim() || !clientEmail.trim() || assignPassword.length < 6) {
+      showToast('Please complete all required fields (password min 6 chars).', 'error');
+      return;
+    }
+
+    setCreating(true);
+    try {
+      // Zero-Logout Provisioning: secondary temporary Supabase client with persistSession: false
+      const tempClient = createEphemeralSupabaseClient();
+      const { data: signUpData, error: signUpError } = await tempClient.auth.signUp({
+        email: clientEmail.trim(),
+        password: assignPassword,
+        options: {
+          data: {
+            company_name: companyName.trim(),
+            owner_name: ownerName.trim()
+          }
+        }
+      });
+
+      if (signUpError || !signUpData.user) {
+        showToast(signUpError?.message || 'Could not provision Supabase Auth user.', 'error');
+        return;
+      }
+
+      const newCompanyPayload = {
+        owner_user_id: signUpData.user.id,
+        name: companyName.trim(),
+        owner_name: ownerName.trim(),
+        owner_email: clientEmail.trim(),
+        phone: phone.trim(),
+        city: city.trim(),
+        address: city.trim(),
+        owner_pin: '1234',
+        is_active: isActive
+      };
+
+      const { data: inserted, error: insertError } = await supabase
+        .from('companies')
+        .insert(newCompanyPayload)
+        .select()
+        .single();
+
+      if (insertError) {
+        showToast(`Auth user created, but company insert failed: ${insertError.message}`, 'error');
+        return;
+      }
+
+      setCompanies((prev) => [inserted as Company, ...prev]);
+      setProvisioned({
+        companyName: companyName.trim(),
+        ownerName: ownerName.trim(),
+        phone: phone.trim(),
+        email: clientEmail.trim(),
+        password: assignPassword,
+        appUrl: 'https://crm.styleinn.co.uk'
+      });
+
+      setModalOpen(false);
+      setCompanyName('');
+      setOwnerName('');
+      setCity('Lahore');
+      setPhone('+92 ');
+      setIsActive(true);
+      setClientEmail('');
+      setAssignPassword('');
+      showToast('Client company provisioned! Super Admin session remained active.', 'success');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleToggleActive = async (comp: Company) => {
+    if (!supabase) return;
+    const nextState = !comp.is_active;
+    const { error } = await supabase
+      .from('companies')
+      .update({ is_active: nextState })
+      .eq('id', comp.id);
+    if (error) {
+      showToast(error.message, 'error');
+      return;
+    }
+    setCompanies((prev) => prev.map((c) => (c.id === comp.id ? { ...c, is_active: nextState } : c)));
+    showToast(`${comp.name} is now ${nextState ? 'Active' : 'Suspended'}`, 'info');
+  };
+
+  const handleResetClientPassword = async (comp: Company) => {
+    if (!supabase) return;
+    const targetEmail = comp.owner_email || window.prompt(`Enter login email for ${comp.name}:`);
+    if (!targetEmail) return;
+    const { error } = await supabase.auth.resetPasswordForEmail(targetEmail.trim(), {
+      redirectTo: `${window.location.origin}/reset-password`
+    });
+    if (error) {
+      showToast(error.message, 'error');
+      return;
+    }
+    showToast(`Password reset email sent to ${targetEmail}`, 'success');
+  };
+
+  const buildCredentialsMessage = (creds: ProvisionedCredentials) =>
+    [
+      `Assalam-o-Alaikum ${creds.ownerName}!`,
+      `Your *StyleInn Sales CRM* workspace for *${creds.companyName}* is live and ready.`,
+      ``,
+      `App URL: ${creds.appUrl}`,
+      `Login Email: ${creds.email}`,
+      `Temporary Password: ${creds.password}`,
+      `Default Owner PIN: 1234`,
+      ``,
+      `You can install it directly on Android, iPhone, or Desktop from the browser menu. Welcome aboard!`
+    ].join('\n');
+
+  const handleCopyCredentials = async () => {
+    if (!provisioned) return;
+    await navigator.clipboard.writeText(buildCredentialsMessage(provisioned));
+    setCopied(true);
+    showToast('Login details copied for WhatsApp!');
+    window.setTimeout(() => setCopied(false), 2500);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] uppercase tracking-wider">
+            <ShieldCheck className="w-4 h-4" />
+            Style Inn Super Admin Console
+          </div>
+          <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#141619] mt-1">
+            Client Companies &amp; Provisioning
+          </h1>
+          <p className="text-sm text-[#5B616A] mt-0.5">
+            Create multi-tenant client accounts without losing your Super Admin session.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => void loadCompanies()}
+            className="h-11 px-4 rounded-xl bg-white border border-[#E7E2DA] text-sm font-semibold text-[#141619] hover:bg-[#FAF8F5] flex items-center gap-2"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="h-11 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold flex items-center gap-2 transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            Add New Client Company
+          </button>
+        </div>
+      </div>
+
+      {/* Client Ready — Copy Login Details for WhatsApp Card */}
+      {provisioned && (
+        <div className="bg-white border-2 border-[#0F766E] rounded-2xl p-5 shadow-editorial space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-50 text-[#0F766E] text-xs font-bold">
+                <Check className="w-3.5 h-3.5" />
+                Client Ready — Copy Login Details for WhatsApp
+              </div>
+              <h3 className="font-heading text-lg font-bold text-[#141619] mt-2">
+                {provisioned.companyName} ({provisioned.ownerName})
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setProvisioned(null)}
+              className="touch-target flex items-center justify-center text-[#5B616A] hover:text-[#141619]"
+              aria-label="Dismiss card"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-[#FAF8F5] border border-[#E7E2DA] rounded-xl p-4 text-sm">
+            <div>
+              <div className="text-[11px] font-semibold uppercase text-[#5B616A]">App URL</div>
+              <div className="font-mono-num font-bold text-[#141619] mt-0.5">crm.styleinn.co.uk</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase text-[#5B616A]">Client Email</div>
+              <div className="font-mono-num font-bold text-[#141619] mt-0.5 break-all">{provisioned.email}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase text-[#5B616A]">Assigned Password</div>
+              <div className="font-mono-num font-bold text-[#0F766E] mt-0.5">{provisioned.password}</div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={handleCopyCredentials}
+              className="h-11 px-4 rounded-xl bg-[#141619] hover:bg-black text-white text-sm font-semibold flex items-center gap-2"
+            >
+              {copied ? <Check className="w-4 h-4 text-[#5EEAD4]" /> : <Copy className="w-4 h-4" />}
+              {copied ? 'Copied to Clipboard' : 'Copy WhatsApp Message'}
+            </button>
+            <a
+              href={buildWhatsAppUrl(provisioned.phone, buildCredentialsMessage(provisioned))}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-11 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold flex items-center gap-2"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Send on WhatsApp Now
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* Companies Table */}
+      <div className="bg-white border border-[#E7E2DA] rounded-2xl shadow-editorial overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[#FAF8F5] border-b border-[#E7E2DA] text-xs uppercase tracking-wider text-[#5B616A]">
+              <tr>
+                <th className="py-3.5 px-4 font-semibold">Company</th>
+                <th className="py-3.5 px-4 font-semibold">Owner &amp; Contact</th>
+                <th className="py-3.5 px-4 font-semibold">Status</th>
+                <th className="py-3.5 px-4 font-semibold">Created</th>
+                <th className="py-3.5 px-4 font-semibold text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E7E2DA]">
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-[#5B616A]">
+                    Loading client companies...
+                  </td>
+                </tr>
+              ) : companies.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-[#5B616A]">
+                    No client companies provisioned yet. Click &ldquo;Add New Client Company&rdquo; to onboard your first client.
+                  </td>
+                </tr>
+              ) : (
+                companies.map((comp) => (
+                  <tr key={comp.id} className="hover:bg-[#FAF8F5]/60">
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center shrink-0">
+                          <Building2 className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="font-semibold text-[#141619]">{comp.name}</div>
+                          <div className="text-xs text-[#5B616A]">{comp.city || comp.address || 'Pakistan'}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="font-medium text-[#141619]">{comp.owner_name}</div>
+                      <div className="text-xs font-mono-num text-[#5B616A]">{comp.phone}</div>
+                      {comp.owner_email && (
+                        <div className="text-xs text-[#5B616A]">{comp.owner_email}</div>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                          comp.is_active
+                            ? 'bg-teal-50 text-[#0F766E] border-teal-200'
+                            : 'bg-red-50 text-[#DC2626] border-red-200'
+                        }`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${comp.is_active ? 'bg-[#0F766E]' : 'bg-[#DC2626]'}`} />
+                        {comp.is_active ? 'Active' : 'Suspended'}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 font-mono-num text-xs text-[#5B616A]">
+                      {formatDisplayDate(comp.created_at)}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleActive(comp)}
+                          className="h-9 px-3 rounded-lg border border-[#E7E2DA] bg-white hover:bg-[#FAF8F5] text-xs font-semibold text-[#141619] inline-flex items-center gap-1.5"
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                          {comp.is_active ? 'Suspend' : 'Activate'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleResetClientPassword(comp)}
+                          className="h-9 px-3 rounded-lg border border-[#E7E2DA] bg-white hover:bg-[#FAF8F5] text-xs font-semibold text-[#141619] inline-flex items-center gap-1.5"
+                        >
+                          <KeyRound className="w-3.5 h-3.5 text-[#D97706]" />
+                          Reset Password
+                        </button>
+                        <a
+                          href={buildWhatsAppUrl(
+                            comp.phone,
+                            `Assalam-o-Alaikum ${comp.owner_name}, checking in from Style Inn CRM Support regarding ${comp.name}.`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-9 px-3 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          WhatsApp
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add New Client Company Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#141619]/45 backdrop-blur-[2px] p-0 sm:p-4">
+          <div className="bg-white border border-[#E7E2DA] rounded-t-2xl sm:rounded-2xl max-w-xl w-full shadow-editorial max-h-[92vh] flex flex-col">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[#E7E2DA]">
+              <div>
+                <h3 className="font-heading text-lg font-bold text-[#141619]">Add New Client Company</h3>
+                <p className="text-xs text-[#5B616A]">Zero-logout provisioning via ephemeral Supabase Auth client.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="touch-target flex items-center justify-center text-[#5B616A] hover:text-[#141619]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateClient} className="p-5 overflow-y-auto space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#5B616A] mb-1">Company Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="e.g. PakSun Energy Systems"
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5B616A] mb-1">Owner Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={ownerName}
+                    onChange={(e) => setOwnerName(e.target.value)}
+                    placeholder="e.g. Imran Siddiqui"
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5B616A] mb-1">City *</label>
+                  <input
+                    type="text"
+                    required
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="Lahore"
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5B616A] mb-1">WhatsApp Phone *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+92 300 1234567"
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] text-sm font-mono-num focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  />
+                </div>
+                <div className="flex items-center justify-between px-3.5 h-11 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] self-end">
+                  <span className="text-xs font-semibold text-[#141619]">Active Status</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsActive((v) => !v)}
+                    className={`w-11 h-6 rounded-full transition-colors p-0.5 ${
+                      isActive ? 'bg-[#0F766E]' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                        isActive ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              {/* Client Login Credentials Section */}
+              <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#E7E2DA] space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
+                  Client Login Credentials
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5B616A] mb-1">Client Login Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={clientEmail}
+                    onChange={(e) => setClientEmail(e.target.value)}
+                    placeholder="owner@clientcompany.pk"
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#E7E2DA] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-[#5B616A]">Assign Password *</label>
+                    <button
+                      type="button"
+                      onClick={handleAutoGeneratePassword}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#0F766E] hover:underline"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      Auto-Generate Strong Password
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    minLength={6}
+                    value={assignPassword}
+                    onChange={(e) => setAssignPassword(e.target.value)}
+                    placeholder="Click Auto-Generate or type password"
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#E7E2DA] bg-white text-sm font-mono-num focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="flex-1 h-11 rounded-xl border border-[#E7E2DA] text-sm font-semibold text-[#141619] hover:bg-[#FAF8F5]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="flex-1 h-11 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-sm font-semibold transition-colors"
+                >
+                  {creating ? 'Provisioning...' : 'Create Client & Generate Card'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
