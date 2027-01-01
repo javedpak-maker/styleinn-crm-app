@@ -40,8 +40,7 @@ import {
   CRM_COLLECTIONS,
   db,
   isFirebaseConfigured,
-  provisionClientAuthZeroLogout,
-  SUPER_ADMIN_EMAIL
+  provisionClientAuthZeroLogout
 } from '../lib/firebase';
 import type { Company } from '../types/crm';
 
@@ -116,7 +115,7 @@ export const SuperAdminPage: React.FC = () => {
         <ShieldCheck className="w-10 h-10 text-[#DC2626] mx-auto mb-3" />
         <h2 className="font-heading text-xl font-bold text-[#141619]">Super Admin Access Only</h2>
         <p className="text-sm text-[#5B616A] mt-2">
-          This provisioning console is restricted to <span className="font-mono-num font-semibold">{SUPER_ADMIN_EMAIL}</span>.
+          This provisioning console is restricted to authorized Super Administrators.
         </p>
       </div>
     );

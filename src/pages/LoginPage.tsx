@@ -161,7 +161,7 @@ export const LoginPage: React.FC = () => {
                 <p className="text-xs text-[#5B616A] mt-1">
                   {showResetForm
                     ? 'Enter your account email to receive a secure reset link.'
-                    : 'Client login via Email/Password or Super Admin via Gmail.'}
+                    : 'Access your company pipeline, follow-ups, and reports.'}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-[#0F766E] text-[#FAF8F5] flex items-center justify-center font-heading font-extrabold text-sm">
@@ -237,7 +237,7 @@ export const LoginPage: React.FC = () => {
                   </button>
                 </form>
 
-                {/* Super Admin Gmail Sign-In Button */}
+                {/* Gmail Sign-In Button */}
                 <button
                   type="button"
                   disabled={googleLoading}
@@ -245,11 +245,7 @@ export const LoginPage: React.FC = () => {
                   className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#FAF8F5] border border-[#E7E2DA] text-[#141619] text-sm font-semibold flex items-center justify-center gap-2.5 shadow-sm transition-colors disabled:opacity-60"
                 >
                   <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
-                  <span>
-                    {googleLoading
-                      ? 'Connecting Gmail...'
-                      : `Super Admin Login with Gmail (${SUPER_ADMIN_EMAIL})`}
-                  </span>
+                  <span>{googleLoading ? 'Connecting Gmail...' : 'Continue with Gmail'}</span>
                 </button>
               </div>
             ) : (
